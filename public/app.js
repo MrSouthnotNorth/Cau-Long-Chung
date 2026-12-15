@@ -673,8 +673,13 @@
     renderAll();
   }
 
+  let lastMutationAt = 0;
+  let lastRenderedQrUrl = '';
+  let qrDebounceTimer = null;
+
   function applyStatePayload(payload) {
     if (payload && payload.state) {
+      lastMutationAt = Date.now();
       appState.data = payload.state;
       renderAll();
     }
@@ -685,6 +690,7 @@
     try {
       const es = new EventSource('/api/events');
       es.addEventListener('state', () => {
+        if (Date.now() - lastMutationAt < 700) return;
         refreshState();
       });
     } catch {
@@ -1566,24 +1572,37 @@
 
     if (settings.bankId && settings.accountNo) {
       const qrUrl = `https://img.vietqr.io/image/${encodeURIComponent(settings.bankId)}-${encodeURIComponent(settings.accountNo)}-${encodeURIComponent(settings.qrTemplate || 'compact2')}.png?amount=${Math.max(0, Math.round(finalAmount))}&addInfo=${encodeURIComponent(transferContent)}&accountName=${encodeURIComponent(stripVietnameseAccents(settings.accountName || ''))}`;
-      vietQrImageWrap.innerHTML = `
-        <img id="liveVietQrImg" src="${qrUrl}" alt="Mã VietQR thanh toán" />
-        <div class="qr-actions-row">
-          <a class="btn btn-xs btn-secondary" href="${qrUrl}" download="vietqr-caulong.png" target="_blank" rel="noopener">📥 Lưu / Mở ảnh QR</a>
-        </div>
-        <p class="text-muted-sm">Quét bằng app Ngân hàng bất kỳ — tự điền sẵn số tiền &amp; tiêu đề.</p>
-      `;
-      const img = document.getElementById('liveVietQrImg');
-      if (img) {
-        img.onerror = () => {
-          vietQrImageWrap.innerHTML = `
-            <div class="qr-placeholder">
-              Không tải được ảnh VietQR (có thể đang ngoại tuyến hoặc sai số tài khoản). Bạn vẫn có thể copy thông tin bên dưới hoặc chuyển sang tab <strong>Ảnh QR của Host</strong>.
-            </div>
-          `;
-        };
+      const updateQrImg = () => {
+        if (lastRenderedQrUrl === qrUrl && document.getElementById('liveVietQrImg')) return;
+        lastRenderedQrUrl = qrUrl;
+        vietQrImageWrap.innerHTML = `
+          <img id="liveVietQrImg" src="${qrUrl}" alt="Mã VietQR thanh toán" />
+          <div class="qr-actions-row">
+            <a class="btn btn-xs btn-secondary" href="${qrUrl}" download="vietqr-caulong.png" target="_blank" rel="noopener">📥 Lưu / Mở ảnh QR</a>
+          </div>
+          <p class="text-muted-sm">Quét bằng app Ngân hàng bất kỳ — tự điền sẵn số tiền &amp; tiêu đề.</p>
+        `;
+        const img = document.getElementById('liveVietQrImg');
+        if (img) {
+          img.onerror = () => {
+            lastRenderedQrUrl = '';
+            vietQrImageWrap.innerHTML = `
+              <div class="qr-placeholder">
+                Không tải được ảnh VietQR (có thể đang ngoại tuyến hoặc sai số tài khoản). Bạn vẫn có thể copy thông tin bên dưới hoặc chuyển sang tab <strong>Ảnh QR của Host</strong>.
+              </div>
+            `;
+          };
+        }
+      };
+
+      if (!document.getElementById('liveVietQrImg')) {
+        updateQrImg();
+      } else if (lastRenderedQrUrl !== qrUrl) {
+        clearTimeout(qrDebounceTimer);
+        qrDebounceTimer = setTimeout(updateQrImg, 350);
       }
     } else {
+      lastRenderedQrUrl = '';
       vietQrImageWrap.innerHTML = `
         <div class="qr-placeholder">
           <strong>Chưa cấu hình tài khoản VietQR</strong>
@@ -2411,13 +2430,30 @@
     const memberId = target.getAttribute('data-member-id');
 
     if (action === 'toggle-session-collapse') {
-      if (appState.collapsedSessions.has(sessionId)) {
-        appState.collapsedSessions.delete(sessionId);
-      } else {
+      const isNowCollapsed = !appState.collapsedSessions.has(sessionId);
+      if (isNowCollapsed) {
         appState.collapsedSessions.add(sessionId);
+      } else {
+        appState.collapsedSessions.delete(sessionId);
       }
       saveCollapsedSessions(appState.collapsedSessions);
-      renderSessions();
+      const card = target.closest('.session-card');
+      if (card) {
+        card.classList.toggle('is-collapsed', isNowCollapsed);
+        const bodyEl = card.querySelector('.session-body');
+        if (bodyEl) bodyEl.classList.toggle('hidden', isNowCollapsed);
+        const btnToggle = card.querySelector('.btn-collapse-toggle');
+        if (btnToggle) btnToggle.textContent = isNowCollapsed ? '▸ Xem chi tiết' : '▾ Thu gọn';
+        const toggleAllBtn = document.getElementById('btnToggleAllSessions');
+        if (toggleAllBtn) {
+          const anyExpanded = (appState.data.sessions || []).some(
+            (s) => !appState.collapsedSessions.has(s.id)
+          );
+          toggleAllBtn.textContent = anyExpanded ? '▾ Thu gọn tất cả' : '▸ Mở rộng tất cả';
+        }
+      } else {
+        renderSessions();
+      }
       return;
     }
 
