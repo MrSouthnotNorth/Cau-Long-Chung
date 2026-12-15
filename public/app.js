@@ -3,11 +3,11 @@
 
   const HOST_TOKEN_KEY = 'badminton_host_token_v1';
   const LOCAL_DB_KEY = 'badminton_local_db_v1';
-  const COLLAPSED_SESSIONS_KEY = 'badminton_collapsed_sessions_v1';
+  const EXPANDED_SESSIONS_KEY = 'badminton_expanded_sessions_v1';
 
-  function loadCollapsedSessions() {
+  function loadExpandedSessions() {
     try {
-      const raw = localStorage.getItem(COLLAPSED_SESSIONS_KEY);
+      const raw = localStorage.getItem(EXPANDED_SESSIONS_KEY);
       const arr = raw ? JSON.parse(raw) : [];
       return new Set(Array.isArray(arr) ? arr : []);
     } catch {
@@ -15,9 +15,9 @@
     }
   }
 
-  function saveCollapsedSessions(set) {
+  function saveExpandedSessions(set) {
     try {
-      localStorage.setItem(COLLAPSED_SESSIONS_KEY, JSON.stringify(Array.from(set)));
+      localStorage.setItem(EXPANDED_SESSIONS_KEY, JSON.stringify(Array.from(set)));
     } catch {
       // ignore
     }
@@ -31,7 +31,7 @@
     filter: 'all',
     search: '',
     cornerCollapsed: false,
-    collapsedSessions: loadCollapsedSessions(),
+    expandedSessions: loadExpandedSessions(),
     data: {
       settings: {
         clubName: 'Nhóm Cầu Lông Chung',
@@ -850,7 +850,7 @@
 
     const toggleAllBtn = document.getElementById('btnToggleAllSessions');
     if (toggleAllBtn) {
-      const anyExpanded = filtered.some((s) => !appState.collapsedSessions.has(s.id));
+      const anyExpanded = filtered.some((s) => appState.expandedSessions.has(s.id));
       toggleAllBtn.textContent = anyExpanded ? '▾ Thu gọn tất cả' : '▸ Mở rộng tất cả';
     }
 
@@ -860,7 +860,7 @@
   }
 
   function renderSessionCard(session, membersMap) {
-    const isCollapsed = appState.collapsedSessions.has(session.id);
+    const isCollapsed = !appState.expandedSessions.has(session.id);
     const acc = computeSessionAccounting(session, membersMap);
     const uniquePlayers = new Set();
     for (const item of session.items || []) {
@@ -1907,13 +1907,13 @@
 
     document.getElementById('btnToggleAllSessions').addEventListener('click', () => {
       const sessions = appState.data.sessions || [];
-      const anyExpanded = sessions.some((s) => !appState.collapsedSessions.has(s.id));
+      const anyExpanded = sessions.some((s) => appState.expandedSessions.has(s.id));
       if (anyExpanded) {
-        sessions.forEach((s) => appState.collapsedSessions.add(s.id));
+        appState.expandedSessions.clear();
       } else {
-        appState.collapsedSessions.clear();
+        sessions.forEach((s) => appState.expandedSessions.add(s.id));
       }
-      saveCollapsedSessions(appState.collapsedSessions);
+      saveExpandedSessions(appState.expandedSessions);
       renderSessions();
     });
 
@@ -2430,13 +2430,14 @@
     const memberId = target.getAttribute('data-member-id');
 
     if (action === 'toggle-session-collapse') {
-      const isNowCollapsed = !appState.collapsedSessions.has(sessionId);
-      if (isNowCollapsed) {
-        appState.collapsedSessions.add(sessionId);
+      const isNowExpanded = !appState.expandedSessions.has(sessionId);
+      const isNowCollapsed = !isNowExpanded;
+      if (isNowExpanded) {
+        appState.expandedSessions.add(sessionId);
       } else {
-        appState.collapsedSessions.delete(sessionId);
+        appState.expandedSessions.delete(sessionId);
       }
-      saveCollapsedSessions(appState.collapsedSessions);
+      saveExpandedSessions(appState.expandedSessions);
       const card = target.closest('.session-card');
       if (card) {
         card.classList.toggle('is-collapsed', isNowCollapsed);
@@ -2447,7 +2448,7 @@
         const toggleAllBtn = document.getElementById('btnToggleAllSessions');
         if (toggleAllBtn) {
           const anyExpanded = (appState.data.sessions || []).some(
-            (s) => !appState.collapsedSessions.has(s.id)
+            (s) => appState.expandedSessions.has(s.id)
           );
           toggleAllBtn.textContent = anyExpanded ? '▾ Thu gọn tất cả' : '▸ Mở rộng tất cả';
         }
